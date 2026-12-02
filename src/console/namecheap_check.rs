@@ -67,8 +67,8 @@ pub(crate) async fn request(config: &Namecheap, domains: &str) -> laravel::Resul
     let api_key = required(&config.api_key, "NAMECHEAP_API_KEY")?;
     let username = required(&config.username, "NAMECHEAP_USERNAME")?;
     let client_ip = required(&config.client_ip, "NAMECHEAP_CLIENT_IP")?;
-    let response = client::post(&config.api_url)
-        .form([
+    let response = client::get(&config.api_url)
+        .query([
             ("ApiUser", api_user),
             ("ApiKey", api_key),
             ("UserName", username),

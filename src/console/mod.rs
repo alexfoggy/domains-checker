@@ -49,7 +49,7 @@ fn schedule(schedule: &mut Schedule) {
         .command("domainsuploaded:check")
         .every_minute()
         .name("checkFromUploaded")
-        .append_output_to("storage/logs/caching.log")
+        .send_output_to("storage/logs/check-from-uploaded.log")
         .without_overlapping();
     schedule
         .command("parse:start")
