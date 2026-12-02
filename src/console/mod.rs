@@ -47,12 +47,6 @@ fn schedule(schedule: &mut Schedule) {
         .without_overlapping();
     schedule
         .command("domainsuploaded:check")
-        .hourly()
-        .name("checkuploaded")
-        .append_output_to("storage/logs/caching.log")
-        .without_overlapping();
-    schedule
-        .command("domainsuploaded:check")
         .every_minute()
         .name("checkFromUploaded")
         .append_output_to("storage/logs/caching.log")
