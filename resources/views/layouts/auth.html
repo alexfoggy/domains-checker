@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Domain Checker{% endblock %}</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/dashboard.css">
+</head>
+<body class="auth-shell">
+  <div class="auth-intro">
+    <a class="brand brand-light" href="/login" aria-label="Domain Checker home"><span class="brand-mark">D<span>·</span></span><span>Domain<br><strong>Checker</strong></span></a>
+    <div class="auth-intro-copy"><p class="eyebrow">DOMAIN RESEARCH WORKSPACE</p><h1>Know which domains are worth your attention.</h1><p>Keep research, availability checks, and outreach leads in one place.</p></div>
+    <p class="auth-intro-foot">Research with clarity.</p>
+  </div>
+  <main class="auth-main"><div class="auth-card">{% block content %}{% endblock %}</div></main>
+</body>
+</html>

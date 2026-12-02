@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Domain Checker{% endblock %}</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/dashboard.css">
+</head>
+<body class="app-shell">
+  <a class="skip-link" href="#content">Skip to content</a>
+  <aside class="sidebar" aria-label="Main navigation">
+    <a class="brand" href="/" aria-label="Domain Checker home"><span class="brand-mark">D<span>·</span></span><span>Domain<br><strong>Checker</strong></span></a>
+    <div class="sidebar-caption">WORKSPACE</div>
+    <nav class="side-nav">
+      <a href="/" data-nav="/">Overview</a>
+      <a href="/domainstocheck" data-nav="/domainstocheck">Check queue</a>
+      <a href="/list/free" data-nav="/list/free">Available finds</a>
+      <a href="/domainstoignore" data-nav="/domainstoignore">Ignore list</a>
+      <a href="/domains-automation-leads" data-nav="/domains-automation-leads">Automation leads</a>
+    </nav>
+    <div class="sidebar-note"><span class="status-dot"></span> Domain research workspace</div>
+  </aside>
+  <div class="main-column">
+    <header class="topbar">
+      <div class="topbar-name">Domain Checker <span class="topbar-divider">/</span> {% block section %}Overview{% endblock %}</div>
+      <form method="post" action="/logout" class="logout-form">{{ csrf_field() }}<button type="submit" class="text-button">Sign out</button></form>
+    </header>
+    <main id="content" class="page-content">{% block content %}{% endblock %}</main>
+  </div>
+  <script>
+    const path = location.pathname;
+    const section = path.startsWith('/domainsavalible') || path.startsWith('/domainstocheck') ? '/domainstocheck' : path.startsWith('/details/') || path.startsWith('/free/') ? '/list/free' : path.startsWith('/domains/') ? '/' : path;
+    const current = [...document.querySelectorAll('.side-nav a')].find(a => a.dataset.nav === section);
+    if (current) current.setAttribute('aria-current', 'page');
+  </script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,11 @@
+{% extends "layouts.app" %}
+{% block title %}Automation leads · Domain Checker{% endblock %}
+{% block section %}Automation leads{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">OUTREACH</p><h1>Automation leads</h1><p class="muted">Collect domains, ratings, and discovered contact emails.</p></div><a class="button" href="/">Back to overview</a></div>
+<section class="surface"><div class="surface-header"><h2>Add leads</h2></div><div class="surface-body"><form action="/domains-automation-leads" method="post">{{ csrf_field() }}<div class="field"><label for="lead-domains">Domains</label><textarea id="lead-domains" name="domains" rows="4" placeholder="example.com&#10;anotherdomain.net" required></textarea><span class="field-help">One domain per line. Duplicates are skipped.</span></div><div class="form-actions"><button class="button primary" type="submit">Save domains</button></div></form></div></section>
+<section class="surface"><div class="surface-header"><h2>Lead domains</h2></div><div class="table-scroll"><table class="data-table"><thead><tr><th>Domain</th><th>Rating</th><th>Hunter sync</th><th>Emails</th></tr></thead><tbody>
+{% for lead in leads.data %}<tr><td><span class="domain-name">{{ lead.domain }}</span><div class="subtle">#{{ lead.id }}</div></td><td>{{ lead.domain_raiting or '—' }}</td><td>{% if lead.is_hunter_synced %}<span class="badge success">Synced</span>{% else %}<span class="badge muted">Pending</span>{% endif %}</td><td><details><summary class="link-button">Show emails</summary>{% for email in lead.emails %}<div class="subtle">{{ email.email }} {% if email.is_hunder_lead_created %}· Lead created{% endif %}</div>{% else %}<div class="subtle">No emails found yet</div>{% endfor %}</details></td></tr>
+{% else %}<tr><td colspan="4"><div class="empty-state"><strong>No leads yet</strong><p>Add domains above to start collecting ratings and contacts.</p></div></td></tr>{% endfor %}
+</tbody></table></div><div class="surface-footer"><nav class="pagination" aria-label="Pages">{% for link in leads.links %}{% if link.url %}<a href="{{ link.url }}" {% if link.active %}aria-current="page"{% endif %}>{{ link.label | safe }}</a>{% else %}<span>{{ link.label | safe }}</span>{% endif %}{% endfor %}</nav></div></section>
+{% endblock %}

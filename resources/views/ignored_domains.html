@@ -1,0 +1,11 @@
+{% extends "layouts.app" %}
+{% block title %}Ignore list · Domain Checker{% endblock %}
+{% block section %}Ignore list{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">PARSING RULES</p><h1>Domains to ignore</h1><p class="muted">Keep known domains out of availability results.</p></div><a class="button" href="/">Back to overview</a></div>
+<section class="surface"><div class="surface-header"><h2>Add to ignore list</h2></div><div class="surface-body"><form action="/domainstoignore/crete" method="post" class="form-row">{{ csrf_field() }}<div class="field"><label for="ignored-domain">Domain</label><input id="ignored-domain" name="domain" placeholder="example.com" required></div><button class="button primary" type="submit">Add domain</button></form></div></section>
+<section class="surface"><div class="surface-header"><h2>Ignored domains</h2></div><div class="table-scroll"><table class="data-table"><thead><tr><th>ID</th><th>Domain</th><th class="actions-cell">Action</th></tr></thead><tbody>
+{% for domain in domains %}<tr><td class="subtle">{{ domain.id }}</td><td class="domain-name">{{ domain.domain }}</td><td class="actions-cell"><a class="button small danger" href="/domainstoignore/delete/{{ domain.id }}" onclick="return confirm('Remove this domain from the ignore list?')">Remove</a></td></tr>
+{% else %}<tr><td colspan="3"><div class="empty-state"><strong>Nothing ignored yet</strong><p>Domains you add will appear here.</p></div></td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

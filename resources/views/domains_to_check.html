@@ -1,0 +1,49 @@
+{% extends "layouts.app" %}
+{% block title %}Check queue · Domain Checker{% endblock %}
+{% block section %}Check queue{% endblock %}
+{% block content %}
+<div class="page-heading">
+  <div><p class="eyebrow">AVAILABILITY WORKFLOW</p><h1>Domains to check</h1><p class="muted">Track verification, organize batches, and export the domains you need.</p></div>
+  <div class="page-actions"><a class="button" href="{{ export_url }}">Export list</a><a class="button" href="/domainstocheck-restart" onclick="return confirm('Restart verification for eligible domains?')">Restart verification</a></div>
+</div>
+<div class="stats" aria-label="Queue statistics">
+  <div class="stat pending"><span class="stat-label">Pending</span><strong class="stat-value">{{ domains_pending }}</strong></div>
+  <div class="stat done"><span class="stat-label">Available</span><strong class="stat-value">{{ domains_done }}</strong></div>
+  <div class="stat taken"><span class="stat-label">Taken</span><strong class="stat-value">{{ domains_taken }}</strong></div>
+</div>
+<div class="grid-2">
+  <section class="surface"><div class="surface-header"><h2>Add domains</h2></div><div class="surface-body"><form method="post" action="/domainstocheck/create">{{ csrf_field() }}<div class="field"><label for="domains">Domains</label><textarea id="domains" name="domains" placeholder="example.com&#10;anotherdomain.net" required></textarea><span class="field-help">One domain per line. Existing domains are skipped.</span></div><div class="field" style="margin-top:1rem"><label for="tag">Tag</label><input id="tag" name="tag" placeholder="Campaign or category" required maxlength="255"></div><div class="form-actions"><button class="button primary" type="submit">Upload domains</button></div></form></div></section>
+  <section class="surface"><div class="surface-header"><h2>View options</h2></div><div class="surface-body"><p class="section-note">Switch between the full queue and confirmed available domains.</p><div class="form-actions"><a class="button {% if not available_only %}primary{% endif %}" href="/domainstocheck">All domains</a><a class="button {% if available_only %}primary{% endif %}" href="/domainsavalible">Only available</a></div><p class="section-note" style="margin-top:1.4rem">Use the filters below to narrow the list and its export.</p></div></section>
+</div>
+<section class="surface"><div class="surface-header"><h2>{% if available_only %}Available domains{% else %}Queue{% endif %}</h2><span class="section-note">100 per page</span></div><div class="surface-body"><form method="get" action="{% if available_only %}/domainsavalible{% else %}/domainstocheck{% endif %}" class="form-row"><div class="field"><label for="filter-tag">Tag</label><select id="filter-tag" name="tag"><option value="">All tags</option>{% for tag in tags %}<option value="{{ tag }}" {% if tag == filters.tag %}selected{% endif %}>{{ tag }}</option>{% endfor %}</select></div><div class="field search"><label for="search">Search domain</label><input id="search" name="search" value="{{ filters.search or '' }}" placeholder="Search by name"></div><button class="button primary" type="submit">Apply filters</button>{% if filters.tag or filters.search %}<a class="button" href="{% if available_only %}/domainsavalible{% else %}/domainstocheck{% endif %}">Clear</a>{% endif %}</form></div>
+  <form method="post" action="/domain/checked">{{ csrf_field() }}<div class="table-scroll"><table class="data-table"><thead><tr><th class="check-cell"><input type="checkbox" id="check-all" aria-label="Select all"></th><th>Domain</th><th>Tag</th><th>Status</th><th>ID</th></tr></thead><tbody>
+  {% for domain in domains.data %}<tr><td class="check-cell"><input type="checkbox" name="checkbox[{{ domain.id }}]" value="1" aria-label="Select {{ domain.domain }}"></td><td class="domain-name">{{ domain.domain }}</td><td><span class="badge muted tag-display">{{ domain.tag or 'No tag' }}</span><button type="button" class="tag-edit" data-id="{{ domain.id }}" data-tag="{{ domain.tag or '' }}" aria-label="Edit tag for {{ domain.domain }}">Edit</button></td><td>{% if domain.is_checked %}<span class="badge muted">Checked</span>{% elif domain.status == 1 %}<span class="badge success">Available</span>{% elif domain.status == 2 %}<span class="badge danger">Taken</span>{% else %}<span class="badge warning">Pending</span>{% endif %}</td><td class="subtle">{{ domain.id }}</td></tr>
+  {% else %}<tr><td colspan="5"><div class="empty-state"><strong>No domains match this view</strong><p>Try a different filter or add domains above.</p></div></td></tr>{% endfor %}
+  </tbody></table></div><div class="surface-footer"><div class="form-actions" style="margin-top:0"><button class="button" type="submit">Mark selected checked</button><button class="button danger" type="submit" formaction="/domainstocheck/delete" onclick="return confirm('Delete the selected domains?')">Delete selected</button></div></div></form>
+  <div class="surface-footer"><nav class="pagination" aria-label="Pages">{% for link in domains.links %}{% if link.url %}<a href="{{ link.url }}" {% if link.active %}aria-current="page"{% endif %}>{{ link.label | safe }}</a>{% else %}<span>{{ link.label | safe }}</span>{% endif %}{% endfor %}</nav></div>
+</section>
+{% endblock %}
+{% block scripts %}<script>
+  document.querySelectorAll('.stat-value').forEach(node => { node.textContent = Number(node.textContent).toLocaleString(); });
+  document.getElementById('check-all').addEventListener('change', event => {
+    document.querySelectorAll('input[name^="checkbox["]').forEach(input => { input.checked = event.target.checked; });
+  });
+  document.querySelectorAll('.tag-edit').forEach(button => button.addEventListener('click', () => {
+    const cell = button.closest('td'), display = cell.querySelector('.tag-display'), old = button.dataset.tag;
+    const input = document.createElement('input'); input.value = old; input.maxLength = 255; input.setAttribute('aria-label', 'Tag'); input.style.width = '9rem';
+    const save = document.createElement('button'); save.type = 'button'; save.className = 'button small primary'; save.textContent = 'Save';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'button small'; cancel.textContent = 'Cancel';
+    const finish = () => { input.remove(); save.remove(); cancel.remove(); display.hidden = false; button.hidden = false; };
+    cancel.addEventListener('click', finish);
+    save.addEventListener('click', async () => {
+      const body = new FormData(); body.append('_token', document.querySelector('input[name="_token"]').value); body.append('tag', input.value);
+      save.disabled = true;
+      try {
+        const response = await fetch('/domain/' + button.dataset.id + '/update-tag', { method: 'POST', body, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        if (!response.ok) throw new Error('Save failed');
+        button.dataset.tag = input.value.trim(); display.textContent = button.dataset.tag || 'No tag'; finish();
+      } catch { alert('Could not update tag'); save.disabled = false; }
+    });
+    display.hidden = true; button.hidden = true; cell.append(input, save, cancel); input.focus();
+  }));
+</script>{% endblock %}

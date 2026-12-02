@@ -1,0 +1,7 @@
+{% extends "layouts.auth" %}
+{% block title %}Verify email · Domain Checker{% endblock %}
+{% block content %}
+<p class="eyebrow">ONE MORE STEP</p><h1>Verify your email</h1><p class="muted">Check <strong>{{ email }}</strong> for a verification link.</p>
+<div class="callout">If you didn’t receive the message, we can send another.</div>
+<form method="post" action="/email/resend">{{ csrf_field() }}<div class="form-actions"><button class="button primary" type="submit">Send another link</button></div></form>
+{% endblock %}

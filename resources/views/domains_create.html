@@ -1,0 +1,13 @@
+{% extends "layouts.app" %}
+{% block title %}Add domain · Domain Checker{% endblock %}
+{% block section %}Add domain{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">SOURCE DOMAINS</p><h1>Add a domain</h1><p class="muted">Choose a site to parse for linked domains.</p></div><a class="button" href="/">Back to overview</a></div>
+<section class="surface" style="max-width:690px"><div class="surface-header"><h2>Domain details</h2></div><div class="surface-body">
+  <form action="/domains/insert" method="post" class="stack">{{ csrf_field() }}
+    <div class="field"><label for="domain">Domain URL</label><input id="domain" name="domain" type="text" placeholder="https://example.com" required autocomplete="url"><span class="field-help">Enter the full URL of the source site.</span></div>
+    <div class="field"><label for="same-site">Same site name to ignore</label><input id="same-site" name="same_site" type="text" placeholder="example"><span class="field-help">Links containing this name stay in the same site crawl.</span></div>
+    <div class="form-actions"><button class="button primary" type="submit">Add domain</button><a class="button ghost" href="/">Cancel</a></div>
+  </form>
+</div></section>
+{% endblock %}

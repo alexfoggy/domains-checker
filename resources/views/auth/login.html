@@ -1,0 +1,11 @@
+{% extends "layouts.auth" %}
+{% block title %}Sign in · Domain Checker{% endblock %}
+{% block content %}
+<p class="eyebrow">WELCOME BACK</p><h1>Sign in</h1><p class="muted">Continue to your domain research workspace.</p>
+<form method="post" action="/login">{{ csrf_field() }}
+  <div class="field"><label for="email">Email address</label><input id="email" name="email" type="email" autocomplete="username" placeholder="you@example.com" required></div>
+  <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required></div>
+  <label class="check-label"><input name="remember" type="checkbox" value="1"> Keep me signed in</label>
+  <div class="form-actions"><button class="button primary" type="submit">Sign in</button></div>
+</form>
+{% endblock %}
