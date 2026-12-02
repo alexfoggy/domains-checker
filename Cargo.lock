@@ -767,6 +767,7 @@ dependencies = [
 name = "domains-checker-rust"
 version = "0.1.0"
 dependencies = [
+ "dotenvy",
  "laravel-rust",
  "mimalloc",
  "roxmltree",
@@ -1972,6 +1973,7 @@ dependencies = [
  "sqlx-core",
  "tempfile",
  "thiserror",
+ "time",
  "tokio",
  "tracing",
  "ulid",

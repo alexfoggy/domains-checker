@@ -1,4 +1,4 @@
-use laravel::db::{self, AnyTransaction};
+use laravel::db::{self, AnyTransaction, Driver};
 
 pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
     if !tx.schema().has_table("users").await? {
@@ -19,8 +19,10 @@ pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
         }).await?;
     }
     // Some legacy rows store Unix milliseconds in this datetime column.
-    db::query!(tx, "UPDATE users SET email_verified_at = datetime(email_verified_at / 1000, 'unixepoch') WHERE typeof(email_verified_at) = 'integer' AND email_verified_at > 10000000000")
-        .update().await?;
+    if db::default_connection()?.driver() == Driver::Sqlite {
+        db::query!(tx, "UPDATE users SET email_verified_at = datetime(email_verified_at / 1000, 'unixepoch') WHERE typeof(email_verified_at) = 'integer' AND email_verified_at > 10000000000")
+            .update().await?;
+    }
     if !tx.schema().has_table("sessions").await? {
         tx.schema().create("sessions", |table| {
             table.string("id").primary();
