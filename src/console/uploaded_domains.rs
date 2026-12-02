@@ -1,77 +1,78 @@
 use std::collections::HashMap;
-use std::time::Duration;
 
+use laravel::cache;
 use laravel::config::Section;
 use laravel::console::{Console, command};
 
 use crate::config::services::Namecheap;
 use crate::models::DomainToCheck;
 
-use super::namecheap_check::{normalize_domain, request};
+use super::namecheap_check::{RATE_LIMIT_KEY, normalize_domain, request};
 
-/// Check uploaded pending domains in Namecheap batches of 49.
+/// Check one batch of up to 49 pending domains per scheduled run.
 #[command("domainsuploaded:check")]
 async fn check_uploaded(console: &mut Console, namecheap: Section<Namecheap>) -> laravel::Result<()> {
-    let mut last_id = 0;
-    loop {
-        let domains = DomainToCheck::query()
-            .filter(DomainToCheck::status.eq(0) & DomainToCheck::id.gt(last_id))
-            .order_by(DomainToCheck::id)
-            .limit(49)
-            .get()
-            .await?;
-        let Some(last_domain) = domains.last() else {
-            break;
-        };
-        last_id = last_domain.id;
-        let mut requested: HashMap<String, Vec<i64>> = HashMap::new();
-        let mut names = Vec::new();
-        let mut invalid_ids = Vec::new();
-        for domain in &domains {
-            let name = normalize_domain(&domain.domain).to_ascii_lowercase();
-            if name.is_empty() {
-                invalid_ids.push(domain.id);
-                continue;
-            }
-            requested
-                .entry(name.clone())
-                .or_insert_with(|| {
-                    names.push(name);
-                    Vec::new()
-                })
-                .push(domain.id);
-        }
-        if !invalid_ids.is_empty() {
-            DomainToCheck::query()
-                .filter(DomainToCheck::id.is_in(&invalid_ids) & DomainToCheck::status.eq(0))
-                .update()
-                .status(2)
-                .await?;
-        }
-        if names.is_empty() {
+    if cache::has(RATE_LIMIT_KEY).await? {
+        console.info("Namecheap checks are paused after a rate limit response");
+        return Ok(());
+    }
+
+    let domains = DomainToCheck::query()
+        .filter(DomainToCheck::status.eq(0))
+        .order_by(DomainToCheck::id)
+        .limit(49)
+        .get()
+        .await?;
+    if domains.is_empty() {
+        return Ok(());
+    }
+
+    let mut requested: HashMap<String, Vec<i64>> = HashMap::new();
+    let mut names = Vec::new();
+    let mut invalid_ids = Vec::new();
+    for domain in &domains {
+        let name = normalize_domain(&domain.domain).to_ascii_lowercase();
+        if name.is_empty() {
+            invalid_ids.push(domain.id);
             continue;
         }
-
-        let list = names.join(",");
-        let xml = request(&namecheap, &list).await?;
-        let updates = parse_response(&xml, &requested)?;
-        for status in [1, 2] {
-            let ids = updates
-                .iter()
-                .filter_map(|(id, value)| (*value == status).then_some(*id))
-                .collect::<Vec<_>>();
-            if ids.is_empty() {
-                continue;
-            }
-            DomainToCheck::query()
-                .filter(DomainToCheck::id.is_in(&ids) & DomainToCheck::status.eq(0))
-                .update()
-                .status(status)
-                .await?;
-        }
-        console.info(format!("checked {} uploaded domains", updates.len()));
-        tokio::time::sleep(Duration::from_secs(5)).await;
+        requested
+            .entry(name.clone())
+            .or_insert_with(|| {
+                names.push(name);
+                Vec::new()
+            })
+            .push(domain.id);
     }
+    if !invalid_ids.is_empty() {
+        DomainToCheck::query()
+            .filter(DomainToCheck::id.is_in(&invalid_ids) & DomainToCheck::status.eq(0))
+            .update()
+            .status(2)
+            .await?;
+    }
+    if names.is_empty() {
+        return Ok(());
+    }
+
+    let list = names.join(",");
+    let xml = request(&namecheap, &list).await?;
+    let updates = parse_response(&xml, &requested)?;
+    for status in [1, 2] {
+        let ids = updates
+            .iter()
+            .filter_map(|(id, value)| (*value == status).then_some(*id))
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            continue;
+        }
+        DomainToCheck::query()
+            .filter(DomainToCheck::id.is_in(&ids) & DomainToCheck::status.eq(0))
+            .update()
+            .status(status)
+            .await?;
+    }
+    console.info(format!("checked {} uploaded domains", updates.len()));
     Ok(())
 }
 

@@ -1,11 +1,15 @@
 use std::time::Duration;
 
+use laravel::cache;
 use laravel::config::Section;
 use laravel::console::{Console, command};
 use laravel::http::client;
 
 use crate::config::services::Namecheap;
 use crate::models::AvailableDomain;
+
+pub(crate) const RATE_LIMIT_KEY: &str = "namecheap:rate-limit-cooldown";
+const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(60 * 60);
 
 /// Check newly parsed domains with Namecheap.
 #[command("namecheap:checknew")]
@@ -26,6 +30,11 @@ async fn check_all(console: &mut Console, namecheap: Section<Namecheap>) -> lara
 }
 
 async fn check(console: &mut Console, namecheap: &Namecheap, status: i64, limit: Option<u64>) -> laravel::Result<()> {
+    if cache::has(RATE_LIMIT_KEY).await? {
+        console.info("Namecheap checks are paused after a rate limit response");
+        return Ok(());
+    }
+
     let mut query = AvailableDomain::query()
         .filter(AvailableDomain::status.eq(status))
         .order_by(AvailableDomain::updated_at.desc());
@@ -63,6 +72,10 @@ async fn check(console: &mut Console, namecheap: &Namecheap, status: i64, limit:
 }
 
 pub(crate) async fn request(config: &Namecheap, domains: &str) -> laravel::Result<String> {
+    if cache::has(RATE_LIMIT_KEY).await? {
+        return Err(std::io::Error::other("Namecheap rate limit cooldown is active").into());
+    }
+
     let api_user = required(&config.api_user, "NAMECHEAP_API_USER")?;
     let api_key = required(&config.api_key, "NAMECHEAP_API_KEY")?;
     let username = required(&config.username, "NAMECHEAP_USERNAME")?;
@@ -76,9 +89,30 @@ pub(crate) async fn request(config: &Namecheap, domains: &str) -> laravel::Resul
             ("ClientIp", client_ip),
             ("DomainList", domains),
         ])
-        .ensure_successful()
         .await?;
-    Ok(response.text().into_owned())
+    if response.status().as_u16() == 429 {
+        cache::put(RATE_LIMIT_KEY, true, RATE_LIMIT_COOLDOWN).await?;
+        return Err(std::io::Error::other("Namecheap rate limit reached; pausing checks for one hour").into());
+    }
+    let xml = response.ensure_successful()?.text().into_owned();
+    if is_rate_limit_response(&xml) {
+        cache::put(RATE_LIMIT_KEY, true, RATE_LIMIT_COOLDOWN).await?;
+        return Err(std::io::Error::other("Namecheap rate limit reached; pausing checks for one hour").into());
+    }
+    Ok(xml)
+}
+
+fn is_rate_limit_response(xml: &str) -> bool {
+    roxmltree::Document::parse(xml).is_ok_and(|document| {
+        document.descendants().any(|node| {
+            node.is_element()
+                && node.tag_name().name() == "Error"
+                && node.text().is_some_and(|text| {
+                    let message = text.to_ascii_lowercase();
+                    message.contains("too many requests") || message.contains("rate limit")
+                })
+        })
+    })
 }
 
 fn required<'a>(value: &'a Option<String>, name: &str) -> laravel::Result<&'a str> {
@@ -125,7 +159,7 @@ pub(crate) fn parse_check(xml: &str, target: &str) -> laravel::Result<Option<(bo
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_domain, parse_check};
+    use super::{is_rate_limit_response, normalize_domain, parse_check};
 
     #[test]
     fn parses_namecheap_availability_and_errors() {
@@ -142,5 +176,15 @@ mod tests {
             None
         );
         assert_eq!(normalize_domain("https://www.example.com/"), "example.com");
+    }
+
+    #[test]
+    fn detects_namecheap_rate_limits() {
+        assert!(is_rate_limit_response(
+            "<ApiResponse Status=\"ERROR\"><Errors><Error>Too many requests</Error></Errors></ApiResponse>"
+        ));
+        assert!(!is_rate_limit_response(
+            "<ApiResponse Status=\"OK\"><Errors/><CommandResponse/></ApiResponse>"
+        ));
     }
 }
