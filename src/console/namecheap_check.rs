@@ -9,6 +9,7 @@ use crate::config::services::Namecheap;
 use crate::models::AvailableDomain;
 
 pub(crate) const RATE_LIMIT_KEY: &str = "namecheap:rate-limit-cooldown";
+pub(crate) const BATCH_SIZE: usize = 20;
 const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(60 * 60);
 
 /// Check newly parsed domains with Namecheap.
@@ -42,30 +43,25 @@ async fn check(console: &mut Console, namecheap: &Namecheap, status: i64, limit:
         query = query.limit(limit);
     }
     let domains = query.get().await?;
-
-    for mut domain in domains {
-        console.line(format!("string({}) \"{}\"", domain.domain.len(), domain.domain));
-        let target = normalize_domain(&domain.domain);
-        let response = request(namecheap, &target).await?;
-        match parse_check(&response, &target)? {
-            Some((true, premium)) => {
-                if premium {
-                    domain.update().status(1).is_premium(1).await?;
-                } else {
-                    domain.update().status(1).await?;
+    for (index, batch) in domains.chunks(BATCH_SIZE).enumerate() {
+        let targets = batch.iter().map(|domain| normalize_domain(&domain.domain)).collect::<Vec<_>>();
+        let response = request(namecheap, &targets.join(",")).await?;
+        for (domain, target) in batch.iter().zip(&targets) {
+            match parse_check(&response, target)? {
+                Some((available, premium)) => {
+                    AvailableDomain::find_or_fail(domain.id)
+                        .await?
+                        .update()
+                        .status(if available { 1 } else { 2 })
+                        .is_premium(if available && premium { 1 } else { 0 })
+                        .await?;
+                    console.info(format!("{}: {}", target, if available { "available" } else { "taken" }));
                 }
-                console.info("good domain");
-                tokio::time::sleep(Duration::from_secs(6)).await;
+                None => console.info(format!("Namecheap did not return a result for {target}")),
             }
-            Some((false, _)) => {
-                domain.update().status(2).await?;
-                console.info("bad one");
-                tokio::time::sleep(Duration::from_secs(6)).await;
-            }
-            None => {
-                domain.update().status(2).await?;
-                tokio::time::sleep(Duration::from_secs(3)).await;
-            }
+        }
+        if (index + 1) * BATCH_SIZE < domains.len() {
+            tokio::time::sleep(Duration::from_secs(10)).await;
         }
     }
     Ok(())
@@ -132,29 +128,29 @@ pub(crate) fn normalize_domain(domain: &str) -> String {
 
 pub(crate) fn parse_check(xml: &str, target: &str) -> laravel::Result<Option<(bool, bool)>> {
     let document = roxmltree::Document::parse(xml).map_err(|error| std::io::Error::other(error.to_string()))?;
-    if document
-        .descendants()
-        .any(|node| node.is_element() && node.tag_name().name() == "Error")
-    {
-        return Ok(None);
-    }
     let result = document
         .descendants()
         .find(|node| {
             node.is_element()
                 && node.tag_name().name() == "DomainCheckResult"
-                && node.attribute("Domain") == Some(target)
-        })
-        .or_else(|| {
-            document
-                .descendants()
-                .find(|node| node.is_element() && node.tag_name().name() == "DomainCheckResult")
-        })
-        .ok_or_else(|| std::io::Error::other("Namecheap response has no DomainCheckResult"))?;
-    Ok(Some((
-        result.attribute("Available") == Some("true"),
-        result.attribute("IsPremiumName") == Some("true"),
-    )))
+                && node.attribute("Domain").is_some_and(|name| name.eq_ignore_ascii_case(target))
+        });
+    if let Some(result) = result {
+        return Ok(Some((
+            result.attribute("Available") == Some("true"),
+            result.attribute("IsPremiumName") == Some("true"),
+        )));
+    }
+    if document.descendants().any(|node| node.is_element() && node.tag_name().name() == "DomainCheckResult") {
+        return Ok(None);
+    }
+    if let Some(error) = document.descendants().find(|node| node.is_element() && node.tag_name().name() == "Error") {
+        let message = error.text().unwrap_or("unknown error");
+        if !message.contains(target) {
+            return Err(std::io::Error::other(format!("Namecheap check failed: {message}")).into());
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -167,14 +163,12 @@ mod tests {
         assert_eq!(parse_check(xml, "example.com").unwrap(), Some((true, false)));
         let namespaced = r#"<ApiResponse xmlns="http://api.namecheap.com/xml.response"><CommandResponse><DomainCheckResult Domain="example.com" Available="true" IsPremiumName="true"/></CommandResponse></ApiResponse>"#;
         assert_eq!(parse_check(namespaced, "example.com").unwrap(), Some((true, true)));
-        assert_eq!(
-            parse_check(
-                "<ApiResponse><Errors><Error>bad</Error></Errors></ApiResponse>",
-                "example.com"
-            )
-            .unwrap(),
-            None
-        );
+        assert!(parse_check("<ApiResponse><Errors><Error>bad</Error></Errors></ApiResponse>", "example.com").is_err());
+        let batch = r#"<ApiResponse><CommandResponse><DomainCheckResult Domain="other.com" Available="false"/><DomainCheckResult Domain="EXAMPLE.COM" Available="true"/></CommandResponse></ApiResponse>"#;
+        assert_eq!(parse_check(batch, "example.com").unwrap(), Some((true, false)));
+        assert_eq!(parse_check(batch, "missing.com").unwrap(), None);
+        let partial = r#"<ApiResponse><Errors><Error>Domain 'bad.com' is invalid</Error></Errors><CommandResponse><DomainCheckResult Domain="example.com" Available="true"/></CommandResponse></ApiResponse>"#;
+        assert_eq!(parse_check(partial, "missing.com").unwrap(), None);
         assert_eq!(normalize_domain("https://www.example.com/"), "example.com");
     }
 

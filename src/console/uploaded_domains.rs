@@ -7,9 +7,9 @@ use laravel::console::{Console, command};
 use crate::config::services::Namecheap;
 use crate::models::DomainToCheck;
 
-use super::namecheap_check::{RATE_LIMIT_KEY, normalize_domain, request};
+use super::namecheap_check::{BATCH_SIZE, RATE_LIMIT_KEY, normalize_domain, request};
 
-/// Check one batch of up to 49 pending domains per scheduled run.
+/// Check one batch of up to 20 pending domains per scheduled run.
 #[command("domainsuploaded:check")]
 async fn check_uploaded(console: &mut Console, namecheap: Section<Namecheap>) -> laravel::Result<()> {
     if cache::has(RATE_LIMIT_KEY).await? {
@@ -20,7 +20,7 @@ async fn check_uploaded(console: &mut Console, namecheap: Section<Namecheap>) ->
     let domains = DomainToCheck::query()
         .filter(DomainToCheck::status.eq(0))
         .order_by(DomainToCheck::id)
-        .limit(49)
+        .limit(BATCH_SIZE as u64)
         .get()
         .await?;
     if domains.is_empty() {

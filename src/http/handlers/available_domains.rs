@@ -4,7 +4,7 @@ use laravel::view::View;
 use std::time::Duration;
 
 use crate::config::services::Namecheap;
-use crate::console::namecheap_check::{normalize_domain, parse_check, request};
+use crate::console::namecheap_check::{BATCH_SIZE, normalize_domain, parse_check, request};
 use crate::models::{AvailableDomain, Domain};
 
 pub async fn details(Params(domain_id): Params<i64>) -> laravel::Result<View> {
@@ -44,28 +44,25 @@ pub async fn update_status(Params((id, status)): Params<(i64, i64)>) -> laravel:
 pub async fn check(namecheap: Section<Namecheap>) -> laravel::Result<String> {
     let domains = AvailableDomain::query().get().await?;
     let mut output = String::new();
-    for mut domain in domains {
-        let target = normalize_domain(&domain.domain);
-        let xml = request(&namecheap, &target).await?;
-        match parse_check(&xml, &target)? {
-            Some((true, premium)) => {
-                if premium {
-                    domain.update().status(1).is_premium(1).await?;
-                } else {
-                    domain.update().status(1).await?;
+    for (index, batch) in domains.chunks(BATCH_SIZE).enumerate() {
+        let targets = batch.iter().map(|domain| normalize_domain(&domain.domain)).collect::<Vec<_>>();
+        let xml = request(&namecheap, &targets.join(",")).await?;
+        for (domain, target) in batch.iter().zip(&targets) {
+            match parse_check(&xml, target)? {
+                Some((available, premium)) => {
+                    AvailableDomain::find_or_fail(domain.id)
+                        .await?
+                        .update()
+                        .status(if available { 1 } else { 2 })
+                        .is_premium(if available && premium { 1 } else { 0 })
+                        .await?;
+                    output.push_str(&format!("{} domain: {target}\n", if available { "good" } else { "bad" }));
                 }
-                output.push_str(&format!("good domain: {target}\n"));
-                tokio::time::sleep(Duration::from_secs(6)).await;
+                None => output.push_str(&format!("no result: {target}\n")),
             }
-            Some((false, _)) => {
-                domain.update().status(2).await?;
-                output.push_str(&format!("bad one: {target}\n"));
-                tokio::time::sleep(Duration::from_secs(6)).await;
-            }
-            None => {
-                domain.update().status(2).await?;
-                tokio::time::sleep(Duration::from_secs(3)).await;
-            }
+        }
+        if (index + 1) * BATCH_SIZE < domains.len() {
+            tokio::time::sleep(Duration::from_secs(10)).await;
         }
     }
     Ok(output)
